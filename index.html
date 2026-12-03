@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vehicle Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1e5fd6">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f9f9ff;--fg:#191c20;--mut:#44474f;--card:#e1e2e9;--pri:#1e5fd6;--onpri:#fff;--ter:#8a5100;--err:#ba1a1a;--line:#74777f;--in:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111318;--fg:#e2e2e9;--mut:#c4c6d0;--card:#33353a;--pri:#b0c6ff;--onpri:#002d6e;--ter:#ffb86b;--err:#ffb4ab;--line:#8e9099;--in:#1d2024;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111318;--fg:#e2e2e9;--mut:#c4c6d0;--card:#33353a;--pri:#b0c6ff;--onpri:#002d6e;--ter:#ffb86b;--err:#ffb4ab;--line:#8e9099;--in:#1d2024;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{max-width:560px;margin:0 auto;padding-bottom:32px}
+button,select,input{font:inherit;color:inherit}
+.bar{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:4px}
+select.veh{background:none;border:0;font-size:17px;font-weight:600;max-width:46%}
+.btn{background:none;border:0;color:var(--pri);padding:8px 10px;border-radius:20px;cursor:pointer}
+.btn.fill{background:var(--pri);color:var(--onpri);width:100%;padding:11px;font-weight:600}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;padding:12px 2px;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent}
+.tabs button.on{color:var(--pri);border-color:var(--pri);font-weight:600}
+main{padding:14px;display:grid;gap:12px}
+.card{background:var(--card);border-radius:14px;padding:12px;display:grid;gap:8px}
+h2{margin:0;font-size:20px}h3{margin:0;font-size:16px}p{margin:0}
+label{display:grid;gap:2px;font-size:12px;color:var(--mut)}
+label.ck{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--fg)}
+input,select.f{background:var(--in);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px;width:100%}
+input[type=checkbox],input[type=radio]{width:auto}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.mut{color:var(--mut);font-size:13px}.err{color:var(--err)}.ter{color:var(--ter)}
+.bars{display:flex;align-items:flex-end;height:150px;gap:4px;border-bottom:1px solid var(--line)}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.bars i{display:block;width:70%;margin:0 auto}
+.lbl{display:flex;gap:4px}.lbl span{flex:1;text-align:center;font-size:10px}
+.pbar{height:6px;background:var(--bg);border-radius:3px}.pbar i{display:block;height:100%;background:var(--pri);border-radius:3px}
+dialog{background:var(--bg);color:var(--fg);border:0;border-radius:20px;width:min(380px,90vw);padding:18px}
+dialog>*+*{margin-top:10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="fi" accept=".json,application/json" hidden>
+<script>
+const KEY='vt-1',D=864e5,now=Date.now(),$=id=>document.getElementById(id);
+const TYPES=['Maintenance','Repair','Insurance','Tax','Parking','Toll','Fine','Other'];
+let S=null,tab=0,showForm=false,ed=null,pend=null;
+function seed(){return{sel:1,nid:100,vehicles:[{id:1,name:'My car',plate:''}],refuels:[],expenses:[],reminders:[],set:{theme:'system',sym:'',after:0,warn:500}}}
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.vehicles)S=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const warnKm=()=>S.set.warn==null?500:S.set.warn;
+const warnDays=()=>S.set.days==null?14:S.set.days;
+const cur=()=>S.vehicles.find(x=>x.id===S.sel)||S.vehicles[0];
+const mine=a=>a.filter(x=>x.v===cur().id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=x=>{const n=x.toFixed(2),s=S.set.sym;return !s?n:S.set.after?n+' '+s:s.length===1?s+n:s+' '+n};
+const fd=ms=>new Date(ms).toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'});
+const num=s=>{const n=parseFloat(String(s).replace(',','.'));return isFinite(n)?n:null};
+const today=()=>new Date().toISOString().slice(0,10);
+const pd=s=>s?new Date(s+'T12:00:00').getTime():now;
+function cons(rs){let last=null,sum=0;const out=[];for(const r of [...rs].sort((a,b)=>a.o-b.o)){sum+=r.l;let c=null;if(r.f){if(last!==null&&r.o>last)c=sum/(r.o-last)*100;last=r.o;sum=0}out.push({r,c})}return out.reverse()}
+function odo(){const a=[...mine(S.refuels).map(r=>r.o),...mine(S.expenses).map(e=>e.o).filter(Boolean)];return a.length?Math.max(...a):null}
+function svStat(r){const o=odo(),kl=r.km&&r.od!=null&&o!=null?r.od+r.km-o:null;let dl=null;
+  if(r.mo){const d=new Date(r.d);d.setMonth(d.getMonth()+r.mo);dl=Math.floor((d-now)/D)}
+  const u=(kl!==null&&kl<0)||(dl!==null&&dl<0)?2:(kl!==null&&kl<=warnKm())||(dl!==null&&dl<=warnDays())?1:0;return{kl,dl,u}}
+
+function fuel(){
+  const rows=cons(mine(S.refuels));
+  return `<div class=card><h2>Add refuel</h2>
+<label>Odometer (km)<input id=o inputmode=decimal></label>
+<label>Liters<input id=l inputmode=decimal></label>
+<label>Price per liter<input id=p inputmode=decimal></label>
+<label>Date<input id=d type=date value=${today()}></label>
+<label class=ck><input id=f type=checkbox checked> Full tank</label>
+<div class=err id=er></div><button class="btn fill" data-a=addR>Save</button></div>
+<h3>History</h3>`+(rows.map(({r,c})=>`<div class=card><div class=row><div><div>${fd(r.d)} · ${Math.round(r.o)} km</div><div class=mut>${r.l.toFixed(2)} L · ${money(r.l*r.p)}${r.f?'':' · partial'}</div><div class=mut>${c?c.toFixed(1)+' L/100km':'Consumption: –'}</div></div><span><button class=btn data-a=edR data-i=${r.id}>Edit</button><button class=btn data-a=delR data-i=${r.id}>Delete</button></span></div></div>`).join('')||'<p class=mut>No refuels yet.</p>');
+}
+function exp(){
+  const es=mine(S.expenses).sort((a,b)=>b.d-a.d),tot=es.reduce((s,e)=>s+e.a,0);
+  return `<div class=card><h2>Add expense</h2>
+<label>Type<select class=f id=t>${TYPES.map(t=>`<option>${t}</option>`).join('')}</select></label>
+<label>Amount<input id=a inputmode=decimal></label>
+<label>Odometer (optional)<input id=o inputmode=decimal></label>
+<label>Date<input id=d type=date value=${today()}></label>
+<label>Notes (optional)<input id=n></label>
+<div class=err id=er></div><button class="btn fill" data-a=addE>Save</button></div>
+<h3>History · Total ${money(tot)}</h3>`+(es.map(e=>`<div class=card><div class=row><div><div>${esc(e.t)} · ${money(e.a)}</div><div class=mut>${fd(e.d)}${e.o?' · '+Math.round(e.o)+' km':''}</div>${e.n?`<div class=mut>${esc(e.n)}</div>`:''}</div><span><button class=btn data-a=edE data-i=${e.id}>Edit</button><button class=btn data-a=delE data-i=${e.id}>Delete</button></span></div></div>`).join('')||'<p class=mut>No expenses yet.</p>');
+}
+function svc(){
+  const o=odo(),ss=mine(S.reminders).map(r=>({r,s:svStat(r)})).sort((a,b)=>b.s.u-a.s.u);
+  return `<div class=row><div><h2>Service reminders</h2><div class=mut>${o!=null?'Current odometer: '+Math.round(o)+' km':''}</div></div><button class=btn data-a=tf>${showForm?'Close':'Add'}</button></div>`
+  +(showForm?`<div class=card>
+<label>Service (e.g. Oil change)<input id=n></label>
+<label>Every … km (optional)<input id=k inputmode=numeric></label>
+<label>Every … months (optional)<input id=m inputmode=numeric></label>
+<label>Odometer at last service (optional)<input id=o inputmode=decimal></label>
+<label>Last done<input id=d type=date value=${today()}></label>
+<div class=err id=er></div><button class="btn fill" data-a=addS>Save</button></div>`:'')
+  +(ss.map(({r,s})=>{const t=[];
+    if(s.kl!==null)t.push(s.kl<0?Math.round(-s.kl)+' km overdue':Math.round(s.kl)+' km left');
+    if(s.dl!==null)t.push(s.dl<0?-s.dl+' days overdue':s.dl+' days left');
+    return `<div class=card><div>${esc(r.n)}</div><div class=mut>Every ${[r.km&&r.km+' km',r.mo&&r.mo+' months'].filter(Boolean).join(' / ')}</div><div class="${['mut','ter','err'][s.u]}">${t.join(' · ')||'Waiting for odometer data'}</div><div><button class=btn data-a=done data-i=${r.id}>Done today</button><button class=btn data-a=edS data-i=${r.id}>Edit</button><button class=btn data-a=delS data-i=${r.id}>Delete</button></div></div>`}).join('')||'<p class=mut>No reminders yet.</p>');
+}
+function rep(){
+  const rs=mine(S.refuels),es=mine(S.expenses);
+  if(!rs.length&&!es.length)return'<p>Log some refuels or expenses to see your reports.</p>';
+  const tf=rs.reduce((s,r)=>s+r.l*r.p,0),to=es.reduce((s,e)=>s+e.a,0);
+  const os=[...rs.map(r=>r.o),...es.map(e=>e.o).filter(Boolean)],dist=os.length>1?Math.max(...os)-Math.min(...os):0;
+  const asc=[...rs].sort((a,b)=>a.o-b.o),fi=asc.findIndex(r=>r.f),li=asc.map(r=>r.f).lastIndexOf(1);
+  let avg=null;if(fi>=0&&li>fi){const dd=asc[li].o-asc[fi].o;if(dd>0)avg=asc.slice(fi+1,li+1).reduce((s,r)=>s+r.l,0)/dd*100}
+  const ms=[],t0=new Date(),key=m=>{const d=new Date(m);return d.getFullYear()*12+d.getMonth()};
+  for(let i=11;i>=0;i--){const d=new Date(t0.getFullYear(),t0.getMonth()-i,1);ms.push({k:d.getFullYear()*12+d.getMonth(),l:d.toLocaleString(undefined,{month:'short'}),f:0,x:0})}
+  rs.forEach(r=>{const m=ms.find(m=>m.k===key(r.d));if(m)m.f+=r.l*r.p});
+  es.forEach(e=>{const m=ms.find(m=>m.k===key(e.d));if(m)m.x+=e.a});
+  const mx=Math.max(...ms.map(m=>m.f+m.x),1),ser=cons(rs).map(x=>x.c).filter(x=>x!==null).reverse();
+  let line='<p class=mut>Log at least two full-tank refuels to see the trend.</p>';
+  if(ser.length>1){const mn=Math.min(...ser),hi=Math.max(...ser),rg=hi-mn||1,pts=ser.map((v,i)=>[10+280*i/(ser.length-1),10+100*(1-(v-mn)/rg)]);
+    line=`<svg viewBox="0 0 300 120" width="100%"><polyline fill=none stroke="var(--pri)" stroke-width=3 points="${pts.map(p=>p.join(',')).join(' ')}"/>${pts.map(p=>`<circle cx=${p[0]} cy=${p[1]} r=4 fill="var(--pri)"/>`).join('')}</svg><div class=mut>Best ${mn.toFixed(1)} · Average ${(ser.reduce((a,b)=>a+b,0)/ser.length).toFixed(1)} · Worst ${hi.toFixed(1)}</div>`}
+  const bt={};es.forEach(e=>bt[e.t]=(bt[e.t]||0)+e.a);
+  const types=Object.entries(bt).sort((a,b)=>b[1]-a[1]),st=(a,b)=>`<div class=row><span>${a}</span><b>${b}</b></div>`;
+  return `<h2>Reports</h2>
+<div class=card><h3>Summary</h3>${st('Total spent',money(tf+to))}${st('Fuel',money(tf))}${st('Other expenses',money(to))}${st('Distance logged',dist?Math.round(dist)+' km':'–')}${st('Avg consumption',avg?avg.toFixed(1)+' L/100km':'–')}${st('Cost per km (approx.)',dist?money((tf+to)/dist):'–')}</div>
+<div class=card><h3>Monthly cost (last 12 months)</h3><div class=mut><span style="color:var(--pri)">■</span> Fuel &nbsp; <span style="color:var(--ter)">■</span> Other</div>
+<div class=bars>${ms.map(m=>`<div><i style="height:${m.x/mx*100}%;background:var(--ter)"></i><i style="height:${m.f/mx*100}%;background:var(--pri)"></i></div>`).join('')}</div><div class=lbl>${ms.map(m=>`<span>${m.l}</span>`).join('')}</div></div>
+<div class=card><h3>Fuel consumption (L/100km)</h3>${line}</div>
+<div class=card><h3>Expenses by type</h3>${types.map(([t,a])=>`<div><div class=row><span>${esc(t)}</span><b>${money(a)} (${Math.round(a/to*100)}%)</b></div><div class=pbar><i style="width:${a/to*100}%"></i></div></div>`).join('')||'<p class=mut>No expenses logged yet.</p>'}</div>
+<div class=card><h3>Export CSV</h3><button class="btn fill" data-a=csv data-i=0>Fuel log</button><button class="btn fill" data-a=csv data-i=1>Expenses</button><button class="btn fill" data-a=csv data-i=2>Service reminders</button></div>`;
+}
+function render(){
+  const t=S.set.theme,h=document.documentElement;
+  t==='system'?h.removeAttribute('data-theme'):h.setAttribute('data-theme',t);
+  $('app').innerHTML=`<div class=bar><select class=veh id=vs>${S.vehicles.map(v=>`<option value=${v.id} ${v.id===cur().id?'selected':''}>${esc(v.name+(v.plate?' ('+v.plate+')':''))}</option>`).join('')}</select><span><button class=btn data-a=addV>+ Vehicle</button><button class=btn data-a=set>Settings</button></span></div>
+<div class=tabs>${['Fuel','Expenses','Service','Reports'].map((n,i)=>`<button class="${i===tab?'on':''}" data-a=tab data-i=${i}>${n}</button>`).join('')}</div>
+<main>${[fuel,exp,svc,rep][tab]()}</main>`;fill();
+}
+function checkAlerts(){
+  const hits=mine(S.reminders).map(r=>({r,s:svStat(r)})).filter(x=>x.s.u>0).sort((a,b)=>b.s.u-a.s.u);
+  if(!hits.length)return;
+  $('dlg').innerHTML=`<h2>Service reminder</h2>${hits.map(({r,s})=>`<div class=card><b>${esc(r.n)}</b><div class="${s.u===2?'err':'ter'}">${[s.kl!==null&&(s.kl<0?Math.round(-s.kl)+' km overdue':'Due in '+Math.round(s.kl)+' km'),s.dl!==null&&(s.dl<0?-s.dl+' days overdue':'Due in '+s.dl+' days')].filter(Boolean).join(' · ')}</div></div>`).join('')}<p class=mut>Open the Service tab to mark a service as done.</p><button class="btn fill" data-a=close>OK</button>`;
+  $('dlg').showModal();
+}
+const er=m=>{$('er').textContent=m};
+const L={r:'refuels',e:'expenses',s:'reminders'},rec=k=>ed&&ed.k===k?S[L[k]].find(x=>x.id===ed.id):null;
+const iso=ms=>new Date(ms).toISOString().slice(0,10);
+const csv=rows=>rows.map(r=>r.map(c=>{c=c==null?'':String(c);return /[",\n\r]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')).join('\r\n');
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function fill(){if(!ed)return;const r=rec(ed.k);if(!r){ed=null;return}
+  const m={r:{o:r.o,l:r.l,p:r.p,d:iso(r.d),f:r.f},e:{t:r.t,a:r.a,o:r.o,d:iso(r.d),n:r.n},s:{n:r.n,k:r.km,m:r.mo,o:r.od,d:iso(r.d)}}[ed.k];
+  for(const k in m){const e=$(k);if(e)e.type==='checkbox'?e.checked=!!m[k]:e.value=m[k]==null?'':m[k]}
+  const b=document.querySelector('.btn.fill[data-a^=add]');if(b){b.textContent='Save changes';b.insertAdjacentHTML('afterend','<button class=btn data-a=cancel>Cancel</button>')}}
+const A={
+  tab(i){tab=i;ed=null;render()},
+  tf(){showForm=!showForm;ed=null;render()},
+  close(){$('dlg').close()},
+  edR(i){ed={k:'r',id:i};render();scrollTo(0,0)},
+  edE(i){ed={k:'e',id:i};render();scrollTo(0,0)},
+  edS(i){ed={k:'s',id:i};showForm=true;render();scrollTo(0,0)},
+  cancel(){ed=null;showForm=false;render()},
+  csv(i){const n=cur().name.replace(/\W+/g,'_'),k=['fuel','expenses','service-reminders'][i],
+    R=[()=>[['date','odometer_km','liters','price_per_liter','total_cost','full_tank','consumption_l_per_100km'],...cons(mine(S.refuels)).reverse().map(({r,c})=>[iso(r.d),r.o,r.l,r.p,(r.l*r.p).toFixed(2),r.f?'yes':'no',c==null?'':c.toFixed(2)])],
+    ()=>[['date','type','amount','odometer_km','notes'],...mine(S.expenses).sort((a,b)=>a.d-b.d).map(e=>[iso(e.d),e.t,e.a,e.o,e.n])],
+    ()=>[['name','interval_km','interval_months','last_done_date','last_done_odometer_km'],...mine(S.reminders).map(r=>[r.n,r.km,r.mo,iso(r.d),r.od])]][i]();
+    dl(n+'-'+k+'.csv','\ufeff'+csv(R),'text/csv')},
+  bk(){dl('vehicle-tracker-backup-'+iso(Date.now())+'.json',JSON.stringify({app:'vehicle-tracker-web',version:1,...S},null,1),'application/json')},
+  rs(){$('fi').click()},
+  rok(){const o=pend;pend=null;if(!o)return;S=o;S.set=S.set||{theme:'system',sym:'',after:0};
+    S.sel=S.vehicles.some(v=>v.id===S.sel)?S.sel:S.vehicles[0].id;
+    S.nid=Math.max(S.nid||0,...[...S.vehicles,...S.refuels,...S.expenses,...S.reminders].map(x=>x.id))+1;save();$('dlg').close();render()},
+  delV(){const b=document.querySelector('[data-a=delV]');if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete this vehicle and all its data';return}
+    const id=cur().id;S.vehicles=S.vehicles.filter(v=>v.id!==id);['refuels','expenses','reminders'].forEach(k=>S[k]=S[k].filter(x=>x.v!==id));
+    S.sel=S.vehicles[0].id;save();$('dlg').close();render()},
+  addR(){const o=num($('o').value),l=num($('l').value),p=num($('p').value),rs=mine(S.refuels),mx=Math.max(0,...rs.map(r=>r.o));
+    if(o===null||l===null||p===null)return er('Fill in all fields with valid numbers.');
+    if(l<=0||p<=0)return er('Liters and price must be above 0.');
+    if(rs.length&&o<=mx&&!rec('r'))return er('Odometer must be above '+mx+'.');
+    const x={d:pd($('d').value),o,l,p,f:$('f').checked?1:0},r=rec('r');r?Object.assign(r,x):S.refuels.push({id:S.nid++,v:cur().id,...x});ed=null;save();render();checkAlerts()},
+  delR(i){S.refuels=S.refuels.filter(x=>x.id!==i);save();render()},
+  addE(){const a=num($('a').value),o=num($('o').value),ob=odo();
+    if(a===null||a<=0)return er('Enter an amount greater than 0.');
+    const x={d:pd($('d').value),t:$('t').value,a,o:o||undefined,n:$('n').value.trim()||undefined},r=rec('e');r?Object.assign(r,x):S.expenses.push({id:S.nid++,v:cur().id,...x});ed=null;save();render();checkAlerts()},
+  delE(i){S.expenses=S.expenses.filter(x=>x.id!==i);save();render()},
+  addS(){const n=$('n').value.trim(),k=parseInt($('k').value)||0,m=parseInt($('m').value)||0;let o=num($('o').value);
+    if(!n)return er('Enter a name, e.g. Oil change.');
+    if(!k&&!m)return er('Set a km interval, a months interval, or both.');
+    if(o===null)o=odo();
+    if(k&&o===null)return er('Enter the odometer at the last service (none logged yet).');
+    const x={n,km:k||undefined,mo:m||undefined,od:o===null?undefined:o,d:pd($('d').value)},r=rec('s');r?Object.assign(r,x):S.reminders.push({id:S.nid++,v:cur().id,...x});ed=null;showForm=false;save();render()},
+  done(i){const r=S.reminders.find(x=>x.id===i),o=odo();r.d=Date.now();if(o!==null)r.od=o;save();render()},
+  delS(i){S.reminders=S.reminders.filter(x=>x.id!==i);save();render()},
+  addV(){$('dlg').innerHTML=`<h2>Add vehicle</h2><label>Name (e.g. Corolla)<input id=vn></label><label>Plate (optional)<input id=vp></label><div class=row><button class=btn data-a=close>Cancel</button><button class=btn data-a=vok>Add</button></div>`;$('dlg').showModal()},
+  vok(){const n=$('vn').value.trim();if(!n)return;S.vehicles.push({id:S.nid,name:n,plate:$('vp').value.trim()});S.sel=S.nid++;save();$('dlg').close();render()},
+  set(){const radio=(v,l)=>`<label class=ck><input type=radio name=th value=${v} ${S.set.theme===v?'checked':''}> ${l}</label>`;
+    $('dlg').innerHTML=`<h2>Settings</h2><h3>Theme</h3>${radio('system','Follow system')}${radio('light','Light')}${radio('dark','Dark')}
+<h3>Currency</h3><label>Symbol (e.g. $, €, kr)<input id=sy value="${esc(S.set.sym)}" maxlength=5></label>
+<label class=ck><input type=checkbox id=af ${S.set.after?'checked':''}> Show symbol after the amount</label>
+<h3>Reminders</h3><label>Warn when within … km of a service<input id=wk inputmode=numeric value=${warnKm()}></label>
+<label>Warn when within … days of a service date<input id=wd inputmode=numeric value=${warnDays()}></label>
+<p class=mut id=pv>Preview: ${money(1234.5)}</p>
+<h3>Current vehicle</h3><label>Name<input id=vn2 value="${esc(cur().name)}"></label><label>Plate<input id=vp2 value="${esc(cur().plate)}"></label>${S.vehicles.length>1?'<button class=btn data-a=delV>Delete this vehicle</button>':''}
+<h3>Backup</h3><p class=mut>Data is stored in this browser only. Back up regularly to keep it safe or to move it to another device.</p><button class="btn fill" data-a=bk>Back up all data</button><button class="btn fill" data-a=rs>Restore from backup</button><p class=err id=bm></p>
+<button class="btn fill" data-a=close>Done</button>`;$('dlg').showModal()}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&A[b.dataset.a])A[b.dataset.a](b.dataset.i===undefined?undefined:+b.dataset.i)});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='vs'){S.sel=+t.value;save();render()}
+  if(t.id==='fi'){const f=t.files[0];t.value='';if(f)f.text().then(x=>{const o=JSON.parse(x);
+    if(o.app!=='vehicle-tracker-web'||!Array.isArray(o.vehicles)||!o.vehicles.length||!['refuels','expenses','reminders'].every(k=>Array.isArray(o[k])))throw 0;
+    pend=o;$('dlg').innerHTML=`<h2>Replace all data?</h2><p>This backup has ${o.vehicles.length} vehicle(s), ${o.refuels.length} fuel entries, ${o.expenses.length} expenses and ${o.reminders.length} reminders. Everything currently in the app will be replaced. This can’t be undone.</p><div class=row><button class=btn data-a=close>Cancel</button><button class=btn data-a=rok>Replace</button></div>`
+  }).catch(()=>{const m=$('bm');if(m)m.textContent='This file is not a valid Vehicle Tracker backup.'})}});
+$('dlg').addEventListener('input',e=>{const t=e.target;
+  if(t.name==='th')S.set.theme=t.value;if(t.id==='sy')S.set.sym=t.value.trim();if(t.id==='af')S.set.after=t.checked?1:0;if(t.id==='wk')S.set.warn=Math.max(0,parseInt(t.value)||0);if(t.id==='wd')S.set.days=Math.max(0,parseInt(t.value)||0);if(t.id==='vn2'&&t.value.trim())cur().name=t.value.trim();if(t.id==='vp2')cur().plate=t.value.trim();
+  save();render();$('pv').textContent='Preview: '+money(1234.5)});
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
